@@ -32,6 +32,10 @@
 #          less, Kish's discount
 #   kappa  cohesive reinforcement: a bonus for every pair of adopting contacts
 #          who know each other
+# Denominator: all contacts (the main model). run_condition(..., denom_open = TRUE) divides by the
+# contacts whose tie is OPEN in that simulation instead (E_i = a_i / d_i^open with the base exposure,
+# netdiffuseR's normalized exposure on the graph of open ties); a sensitivity analysis only
+# (06m_exposure_denominator.R, Prompt 8.0-N, 2026-11-25). The default is unchanged.
 # Common signed axis for figures, c = (value of the second adopter) - 1:
 #   theta arm: c = -2 theta / (1 + theta)   (theta = -c / (2 + c),  c in [-1, 0])
 #   kappa arm: c = 2 kappa                   (kappa = c / 2,         c > 0)
@@ -255,11 +259,14 @@ build_exposure_ctx <- function(top, run, topo_id, conds = EXPOSURE_CONDITIONS) {
   ctx
 }
 # one condition on one topology over the grid -> integer matrix (H-major rows)
-run_condition <- function(top, W, ctx, cd, q, seeds, run, lam, topo, H, G, max_steps = 5000L) {
+# denom_open (default FALSE = the main model): the exposure is divided by the contacts whose tie is
+# OPEN in that simulation instead of all contacts (sensitivity of 06m_exposure_denominator.R; Prompt
+# 8.0-N, 2026-11-25). Same coins, seeds and cascade: only the denominator changes.
+run_condition <- function(top, W, ctx, cd, q, seeds, run, lam, topo, H, G, max_steps = 5000L, denom_open = FALSE) {
   S <- ctx[[cd$circles]]; P <- ctx[[paste0("pairs_", cd$pairs)]]
   run_exposure_grid(top$src, top$dst, W, S$slot, S$slot_n, S$slot_ego, cd$theta, cd$kappa_c,
                     P$tri_ptr, P$tri_f, cd$kappa_p, P$eN, q, G, lam, as.integer(seeds),
-                    sim_seed_matrix(run, lam, topo, H, G), as.integer(max_steps))
+                    sim_seed_matrix(run, lam, topo, H, G), as.integer(max_steps), isTRUE(denom_open))
 }
 
 # ---- references (scripts/05_engine_check.R) -------------------------------------------------
@@ -324,13 +331,16 @@ cascade_frozen_R <- function(top, q, n, seeds, h, Gamma, lambda, sim_seed) {
 
 # The general exposure written independently (full recomputation every step).
 # S: slots (make_slots), P: pairs (pairs_csr), open: 0/1 per directed tie.
-exposure_cascade_R <- function(top, S, P, theta, kc, kp, q, Gamma, lam, seeds, open) {
+# denom_open = TRUE: circle sizes and pairs of the denominator counted over the open ties only (06m).
+exposure_cascade_R <- function(top, S, P, theta, kc, kp, q, Gamma, lam, seeds, open, denom_open = FALSE) {
   Af <- function(x, th, ka) ifelse(x <= 0, 0, x * (1 + ka * (x - 1)) / (1 + th * (x - 1)))
   n <- length(top$deg); m <- length(top$src); a <- rep(FALSE, n); a[seeds] <- TRUE
   tau <- pmax(0, (q - Gamma) / lam); eps <- if (theta == 0 && kc == 0 && kp == 0) 0 else 1e-12
-  den <- as.numeric(tapply(Af(S$slot_n, theta, kc), factor(S$slot_ego, levels = seq_len(n)), sum))
-  den[is.na(den)] <- 0; den <- den + 2 * kp * P$eN
   e_idx <- rep(seq_len(m), diff(P$tri_ptr)); f_idx <- P$tri_f + 1L
+  n_slot <- if (denom_open) tabulate(S$slot[open == 1] + 1L, nbins = length(S$slot_n)) else S$slot_n
+  den <- as.numeric(tapply(Af(n_slot, theta, kc), factor(S$slot_ego, levels = seq_len(n)), sum))
+  eN <- if (denom_open) tabulate(top$dst[e_idx][open[e_idx] == 1 & open[f_idx] == 1], nbins = n) / 2 else P$eN
+  den[is.na(den)] <- 0; den <- den + 2 * kp * eN
   repeat {
     act <- a[top$src] & open == 1 & !a[top$dst]; act_all <- a[top$src] & open == 1
     cnt <- tabulate(S$slot[act] + 1L, nbins = length(S$slot_n))
@@ -340,7 +350,7 @@ exposure_cascade_R <- function(top, S, P, theta, kc, kp, q, Gamma, lam, seeds, o
       num <- num + 2 * kp * tabulate(top$dst[e_idx][ok], nbins = n) / 2
     }
     touched <- tabulate(top$dst[act], nbins = n) > 0
-    new <- !a & touched & (num / den >= tau - eps)
+    new <- !a & touched & den > 0 & (num / den >= tau - eps)
     if (!any(new)) break
     a[new] <- TRUE
   }

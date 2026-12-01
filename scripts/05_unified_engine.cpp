@@ -159,6 +159,13 @@ IntegerVector run_unified_cpp(IntegerVector src, IntegerVector dst, IntegerVecto
 // theta = kappa = 0 with one circle per contact gives E_i = a_i / d_i, the base model; the
 // function then reproduces run_unified_cpp() with the frozen gate cell by cell.
 //
+// denom_open (default FALSE; Prompt 8.0-N, 2026-11-25, scripts/06m_exposure_denominator.R): the
+// denominator counts only the contacts whose tie to i is OPEN in this simulation (the same frozen
+// coin), i.e. n_ig and e_N_i above are replaced by their open-tie versions, recomputed after the
+// coins of every cell. With theta = kappa = 0: E_i = a_i / d_i^open, the normalized exposure of
+// netdiffuseR on the graph of open ties. A node with no open tie is never reached (E_i = 0). With
+// denom_open = FALSE nothing changes (the denominator is fixed before the grid, as always).
+//
 // Adoption is permanent and the gate frozen, so exposure only grows when a contact adopts:
 // the cascade is monotone and stops at the first step without new adopters (a fixed point;
 // max_steps is only a guard). Output per grid cell (rows h-major: row = hi * nG + gi):
@@ -177,7 +184,8 @@ IntegerMatrix run_exposure_grid(IntegerVector src, IntegerVector dst, NumericMat
                                 IntegerVector tri_ptr, IntegerVector tri_f, double kappa_p,
                                 IntegerVector eN,
                                 NumericVector q, NumericVector Gammas, double lambda,
-                                IntegerVector seeds, IntegerMatrix sim_seed, int max_steps) {
+                                IntegerVector seeds, IntegerMatrix sim_seed, int max_steps,
+                                bool denom_open = false) {
   const int n = q.size();
   const int m = src.size();          // directed edges: rows 0..E-1 and E..2E-1 (same tie twice)
   const int E = m / 2;
@@ -200,6 +208,7 @@ IntegerMatrix run_exposure_grid(IntegerVector src, IntegerVector dst, NumericMat
   std::vector<double> Aslot_n(S);
   for (int s = 0; s < S; ++s) { Aslot_n[s] = Aform(slot_n[s], theta, kappa_c); denom[slot_ego[s] - 1] += Aslot_n[s]; }
   for (int i = 0; i < n; ++i) denom[i] += 2.0 * kappa_p * eN[i];
+  std::vector<int> slot_open(denom_open ? S : 0);   // denom_open: open ties per slot, per cell
 
   std::vector<char> is_seed(n, 0);
   for (int s = 0; s < seeds.size(); ++s) is_seed[seeds[s] - 1] = 1;
@@ -225,6 +234,22 @@ IntegerMatrix run_exposure_grid(IntegerVector src, IntegerVector dst, NumericMat
         for (int e = 0; e < E; ++e) {
           const char o = (unif_rand() <= W(e, hi)) ? 1 : 0;
           open[e] = o; open[e + E] = o;
+        }
+      }
+      if (denom_open) {
+        // the same formula over the open ties only: sum_g A(n_ig^open) + 2 kappa_p e_N_i^open,
+        // e_N_i^open = pairs of contacts of i (in the tri lists) whose two ties to i are open
+        std::fill(slot_open.begin(), slot_open.end(), 0);
+        for (int e = 0; e < m; ++e) if (open[e]) ++slot_open[slot[e]];
+        std::fill(denom.begin(), denom.end(), 0.0);
+        for (int s = 0; s < S; ++s) denom[slot_ego[s] - 1] += Aform(slot_open[s], theta, kappa_c);
+        if (kp_on) {
+          for (int e = 0; e < m; ++e) {
+            if (!open[e]) continue;
+            int both = 0;
+            for (int r = tri_ptr[e]; r < tri_ptr[e + 1]; ++r) both += open[tri_f[r]];
+            denom[dst[e] - 1] += kappa_p * both;     // each pair is listed twice: 2 kappa_p x (both / 2)
+          }
         }
       }
       std::fill(a.begin(), a.end(), 0); std::fill(seen.begin(), seen.end(), 0);
@@ -261,7 +286,7 @@ IntegerMatrix run_exposure_grid(IntegerVector src, IntegerVector dst, NumericMat
         for (size_t k = 0; k < touched.size(); ++k) {
           const int i = touched[k];
           seen[i] = 0;
-          if (!a[i] && numer[i] / denom[i] >= tau[i] - eps) newbies.push_back(i);
+          if (!a[i] && denom[i] > 0.0 && numer[i] / denom[i] >= tau[i] - eps) newbies.push_back(i);
         }
         touched.clear();
         if (newbies.empty()) break;
