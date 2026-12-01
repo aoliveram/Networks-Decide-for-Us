@@ -24,6 +24,11 @@
 #   --lambdas= sets the corner's lambdas (default: the grid of 05, 0.5-1.5), --lambdas-premium= those
 #   of part 3 (default 0.5, 0.7, 1.0, 1.5); --tag= reads the 05 sweep of that tag and writes to
 #   output/06e_consolidation/<tag>/.
+#   --skip-corner skips part 2 (the corner, already in corner.csv). --save-cells (Prompt 7c, 2026-11-22) keeps the
+#   per-run cells of part 3 (cells_<S>.rds, NOT tracked) and writes, per survey and lambda, the PAIRED difference
+#   real - permuted with a run bootstrap (premium_qperm_diff.csv) and the premium in the row h = 1 (gate fully
+#   open) with real and permuted q and their paired difference (gate_open_qperm.csv). Run it with
+#   --lambdas-premium= the full grid to get every lambda.
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(parallel) }))
 source("scripts/05_unified_engine.R")
@@ -36,6 +41,7 @@ if (length(a)) for (kv in strsplit(strsplit(sub(".*=", "", a), ",")[[1]], ":")) 
 num_list <- function(k, d) { a <- grep(paste0("^--", k, "="), ARGS, value = TRUE); if (length(a)) as.numeric(strsplit(sub(".*=", "", a), ",")[[1]]) else d }
 LAM_CORNER <- num_list("lambdas", LAMBDA_GRID); LAM_PREM <- num_list("lambdas-premium", c(0.5, 0.7, 1.0, 1.5))
 TAG <- { a <- grep("^--tag=", ARGS, value = TRUE); if (length(a)) sub(".*=", "", a) else "" }
+SKIP_CORNER <- "--skip-corner" %in% ARGS; SAVE_CELLS <- "--save-cells" %in% ARGS
 OUT <- if (nzchar(TAG)) file.path("output/06e_consolidation", TAG) else "output/06e_consolidation"
 dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 NEED <- unique(c(SURVEYS, SWAP[SURVEYS]))
@@ -79,6 +85,7 @@ sim <- function(S, k, conds, HS, GS, LAMS) {
 run_all <- function(...) rbindlist(lapply(SURVEYS, function(S) rbindlist(mclapply(seq_along(NETS[[S]]), function(k) sim(S, k, ...), mc.cores = 8))))
 
 # 2. corner
+if (!SKIP_CORNER) {
 H2 <- seq(0, 1, by = 1/24); H2 <- H2[H2 >= 0.5 - 1e-9]
 res <- run_all(c("real", "perm", "swap", "swap_perm"), H2, seq(0, 1, by = 0.025), LAM_CORNER)
 w <- dcast(res, survey + run + cond + lambda + h + G ~ topo, value.var = "phi")[, lead := 100 * (DP - NET)]
@@ -99,6 +106,7 @@ for (S in SURVEYS) {                                  # the real condition must 
   m <- merge(w[survey == S & cond == "real"], sw, by.x = c("lambda", "run", "h", "G"), by.y = c("lambda", "run_id", "social_distance_h", "innovation_iul_Gamma"))
   message(S, ": real condition identical to the sweep in ", sum(abs(m$NET.x * 1000 - m$NET.y) < 1e-6 & abs(m$DP.x * 1000 - m$DP.y) < 1e-6), " of ", nrow(m), " cells")
 }
+}
 
 # 3. premium with permuted q
 res3 <- run_all(c("real", "perm"), seq(0, 1, by = 1/24), seq(0, 1, by = 0.025), LAM_PREM)
@@ -107,3 +115,30 @@ set.seed(1)
 prem <- g[, .(premium_pp = mean(gap), lo = quantile(replicate(2000, mean(sample(gap, replace = TRUE))), .025),
               hi = quantile(replicate(2000, mean(sample(gap, replace = TRUE))), .975)), by = .(survey, lambda, cond)]
 prem <- upsert(prem, "premium_qperm.csv"); print(prem[survey %in% SURVEYS], digits = 3)
+
+if (SAVE_CELLS) {
+  for (S in SURVEYS) saveRDS(res3[survey == S], file.path(OUT, sprintf("cells_%s.rds", S)))
+  boot <- function(x, B = 2000) { set.seed(1); b <- replicate(B, mean(sample(x, replace = TRUE)))
+    list(est = mean(x), lo = unname(quantile(b, .025)), hi = unname(quantile(b, .975)), runs = length(x)) }
+  pd <- dcast(g, survey + run + lambda ~ cond, value.var = "gap")[, d := real - perm]
+  diff <- pd[, boot(d), by = .(survey, lambda)]
+  diff <- upsert(diff, "premium_qperm_diff.csv"); print(diff[survey %in% SURVEYS], digits = 3)
+  # the row h = 1 (gate fully open): is what is left there consolidation?
+  h1 <- dcast(res3[h > 1 - 1e-9, .(phi = mean(phi)), by = .(survey, run, topo, cond, lambda)],
+              survey + run + cond + lambda ~ topo, value.var = "phi")[, gap := 100 * (NET - DP)]
+  h1w <- dcast(h1, survey + run + lambda ~ cond, value.var = "gap")[, d := real - perm]
+  gate <- rbind(h1w[, c(boot(real), cond = "real"), by = .(survey, lambda)],
+                h1w[, c(boot(perm), cond = "perm"), by = .(survey, lambda)],
+                h1w[, c(boot(d), cond = "real - perm"), by = .(survey, lambda)])
+  gate <- upsert(gate, "gate_open_qperm.csv"); print(gate[survey %in% SURVEYS], digits = 3)
+  for (S in SURVEYS) {                                # the real condition must reproduce the sweep (part 3 cells)
+    f <- sprintf("output/05_unified_diffusion/%s_x2/unified_premium_results_random.csv", S); if (!file.exists(f)) next
+    sw <- dcast(fread(f)[round(lambda, 6) %in% round(LAM_PREM, 6)], lambda + run_id + social_distance_h + innovation_iul_Gamma ~ topology, value.var = "num_adopters")
+    w3 <- dcast(res3[survey == S & cond == "real"], run + lambda + h + G ~ topo, value.var = "phi")
+    sw[, `:=`(lk = round(lambda * 10), hk = round(social_distance_h * 24), Gk = round(innovation_iul_Gamma * 40))]
+    w3[, `:=`(lk = round(lambda * 10), hk = round(h * 24), Gk = round(G * 40))]
+    m <- merge(w3, sw, by.x = c("lk", "run", "hk", "Gk"), by.y = c("lk", "run_id", "hk", "Gk"))
+    message(S, ": part 3 real identical to the sweep in ", sum(abs(m$NET.x * 1000 - m$NET.y) < 1e-6 & abs(m$DP.x * 1000 - m$DP.y) < 1e-6),
+            " of ", nrow(m), " cells (", nrow(w3), " simulated)")
+  }
+}
