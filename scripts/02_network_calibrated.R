@@ -20,7 +20,7 @@
 #        ties inside group r       = n_r x d_r x same_r / 2
 #      rel_deg_r: mean number of confidants named by group-r respondents over
 #      the overall mean; same_r: share of their confidants of race r. Mean
-#      degree 30 (Boase et al. 2006). Ties are then drawn as independent coins
+#      degree 30 (a round value below the median of 35 core and significant ties, Boase et al. 2006). Ties are then drawn as independent coins
 #      (exact, no MCMC). This is level x1.
 #   3. Clustering (level x2). Degree-preserving swaps (a,b),(c,d) -> (a,d),(c,b)
 #      that keep the race mixing matrix and the same-sex and same-religion counts

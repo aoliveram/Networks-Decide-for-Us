@@ -33,7 +33,7 @@
 #       eigen     the highest-eigenvector-centrality node
 #       marginal  a node drawn from the bottom 10% by degree
 #     and the seed cluster is the primary plus its nearest nodes, 0.40 x the
-#     network's maximum degree in total (~28 seeds), the same in the network and its twin.
+#     network's maximum degree in total (~23 seeds in the current networks), the same in the network and its twin.
 #
 # Per seeding and set: 9 conditions x 2 topologies x 6 lambda x 1025 cells x 24 networks
 # = 2,656,800 simulations (~0.15-0.3 ms each): ~2-3 min on 8 cores.

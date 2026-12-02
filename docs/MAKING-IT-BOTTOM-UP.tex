@@ -1283,7 +1283,7 @@ where $\beta^{\top} x_{ij}$ holds the sex, religion, age and education terms of 
 (2014), the activity $\delta$ (five groups) and the homophily $\gamma$ (White, Black,
 Hispanic, Asian) are solved by damped Newton so that the \emph{expected} degree sum and the
 expected within-group ties of each group equal the GSS 2004 targets for the network's own
-nodes: mean degree 30 (Boase et al.\ 2006) times the relative number of confidants, and
+nodes: mean degree 30 (a round value below the median of 35 core and significant ties in Boase et al.\ 2006) times the relative number of confidants, and
 the share of same-race confidants. This moment matching is the maximum likelihood estimate
 of the dyad-independent model (what \code{ergm.ego} estimates for
 \code{nodefactor} $+$ \code{nodematch(race, diff = TRUE)}); it converges in 9--11 iterations
@@ -2312,18 +2312,21 @@ $\hat w_\Gamma = \beta_\Gamma/(-\beta_q)$ (the weight of perceived efficacy; the
 $\hat\sigma = 1/(-\beta_q)$ (the noise of the rule; the engine has none) and
 $\hat\Gamma_t = (\beta_0 + \beta_t + \beta_\Gamma\bar\Gamma)/(-\beta_q)$ (the $q$ at which a person of mean
 efficacy and no exposure takes part with probability 1/2, by wave). $q$ ($\alpha \approx 0.81$) and $E$ (two
-items) have similar reliabilities, so the ratio $\hat\lambda$ is roughly free of attenuation. Survey weights:
+items, correlation 0.56) are measured with error, and $\hat\lambda$ is not corrected for it: with correlated regressors
+the attenuation does not cancel in the ratio. Survey weights:
 \code{ponderador02} of each wave; intervals: bootstrap over respondents. ELSOC's $E$ is a perceived frequency
 on a 1--5 scale, not the engine's share of gated adopting contacts $\Ee_i$; the mapping is approximate, and
 the structural exposure S7 below is the closest analogue.
 
 \paragraph{The identification ladder.} No specification is causal; each says what it removes. The main
 threat is \emph{projection}: those who take part see their friends take part, and people march together.
-With perceived exposure the endogenous, contextual and correlated effects are not separated (Manski 1993),
-and latent homophily confounds contagion even in panels (Shalizi \& Thomas 2011).
+In linear models endogenous effects cannot be distinguished from contextual or correlated ones (Manski 1993,
+p.~534); a binary model can separate the first two only under assumptions that include no self-selection into groups
+(Brock \& Durlauf 2001, pp.~253--254), and where an unobserved trait drives both ties and behaviour, contagion is not
+identified even with lagged outcomes (Shalizi \& Thomas 2011, pp.~217--218).
 \begin{itemize}
   \item S1: waves 2016, 2018 and 2022 pooled (the waves with \code{c09}), $q$ of the same wave. The
-    association; an \textbf{upper bound}.
+    association (it may overstate or understate the effect of exposure).
   \item S2: S1 + own attributes, the movement named and identification with it.
   \item S3: lagged $q$ (2016, 2018, 2022 $\to$ $y$ of 2017, 2019, 2023), so $q$ cannot be an effect of that
     year's participation; S3b: 2018 and 2019 with the $q$ of 2018 (the jump of the 18-O).
@@ -2349,14 +2352,14 @@ and latent homophily confounds contagion even in panels (Shalizi \& Thomas 2011)
 \noindent Figure: \code{plots/10\_ELSOC\_rule/rule\_lambda\_ladder.pdf}.
 \begin{enumerate}
   \item \textbf{With perceived contemporaneous exposure, $\hat\lambda$ = 2.5--2.8}, far above the swept range.
-    It is an upper bound: it includes projection and common shocks. Controls raise it (S2: 4.7) because they
-    take part of $q$'s weight, not of $E$'s. The robustness variants of S1 (below) move it between 1.3
+    It is an association: it includes projection and common shocks, which may inflate it, and measurement error,
+    which may deflate it. Controls raise it (S2: 4.7) because they take part of $q$'s weight, not of $E$'s. The robustness variants of S1 (below) move it between 1.3
     (binary $E$) and 2.7.
   \item \textbf{The estimates that remove projection fall in the range or next to it}: S4 1.05 [0.37, 2.64]
-    (1.50 without the lagged outcome); S7 1.41 [0.71, 2.50] without controls and 0.77 [$-$0.06, 1.88] net
-    of the ego's own attributes. The structural exposure also predicts the perceived one (slope 0.69
+    (1.50 without the lagged outcome); S7 1.41 [0.67, 2.46] without controls and 0.77 [$-$0.06, 1.78] net
+    of the ego's own attributes (bootstrap of both stages, $B = 2\,000$). The structural exposure also predicts the perceived one (slope 0.69
     [0.52, 0.85]; 0.51 [0.30, 0.70] with controls): perception is not pure projection. The recommended
-    range is $\lambda \approx 0.7$--$1.5$, with 2.5 as the upper bound; the former swept range 0.5--1.0 was the
+    range is $\lambda \approx 0.7$--$1.5$; the former swept range 0.5--1.0 was the
     lower part of what the data allow. Hence, first, the declared sensitivity at 1.25 and 1.5 (Prompt 6.2) and
     then the general sweep over 0.5--1.5 (Prompt 6.3; \S\ref{sec:rule-lambdasens}).
   \item \textbf{Perceived efficacy does not enter as the rule says}: $\hat w_\Gamma \approx 0$ in every
@@ -2372,7 +2375,7 @@ $\hat\Gamma_t$ is negative ($-0.39$, $-0.21$, $-0.14$ in 2016, 2018, 2022): with
 least averse person has an even chance of taking part. \textbf{With perceived exposure held fixed, the 18-O
 moved $\Gamma$ by only $+0.06$ [$-0.06$, $+0.18$]} (S3b: $-0.14$ in 2018, $-0.08$ in 2019). The rise in
 participation in 2019 (38\% to 51\% among those naming a movement) goes with exposure (mean $E$ from 0.22 to
-0.35, $\hat\lambda\,\Delta E \approx 0.3$); with perceived $E$, that is an upper bound of the social part.
+0.35, $\hat\lambda\,\Delta E \approx 0.3$); with perceived $E$, that is an association, not the social part.
 
 % ----------------------------------------------------------------------------
 \subsection{Add or multiply?}
@@ -2448,10 +2451,10 @@ movement) is not the exposure to marching.
 
 \begin{center}
 \fbox{\parbox{0.92\textwidth}{\textbf{What the rule in the data identifies and what it does not.} It
-identifies the \emph{form} of the association between participation, aversion, efficacy and exposure in the
+describes the \emph{form} of the association between participation, aversion, efficacy and exposure in the
 same people: additive, with efficacy and exposure as substitutes, no weight of individual efficacy (a common
 $\Gamma$), concave in exposure, with noise $\sigma \approx 0.5$ in units of $q$. It does not identify the
-causal effect of exposure. Perceived exposure gives an upper bound ($\lambda$ 2.5--2.8); the designs that
+causal effect of exposure. Perceived exposure gives $\lambda$ 2.5--2.8; the designs that
 remove projection give 0.65--1.41, and the one net of the ego's attributes has an interval that includes 0.
 Selection: only those who name a movement answer \code{c21}--\code{c24} (IPW leaves $\hat\lambda$ at 2.7).}}
 \end{center}
