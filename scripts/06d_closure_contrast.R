@@ -18,6 +18,7 @@
 # Reads  output/05_unified_diffusion/<S>_{x2,x1[,x3]}/unified_premium_results_<seeding>.csv
 # Writes output/06d_closure_contrast/<S>_closure_contrast.csv
 #        plots/06d_closure_contrast/<S>_closure_contrast.pdf
+# --denom=open reads the denom_open/ sweeps of 05 and writes to output|plots/06d_closure_contrast/denom_open/.
 # Usage: Rscript scripts/06d_closure_contrast.R --survey=GSS     (seconds)
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(ggplot2) }))
@@ -25,11 +26,14 @@ ARGS <- commandArgs(trailingOnly = TRUE)
 SURVEY <- { a <- grep("^--survey=", ARGS, value = TRUE); if (length(a)) toupper(sub(".*=", "", a[1])) else "GSS" }
 B <- 2000L
 STRATS <- c("central", "closeness", "eigen", "random", "marginal")
-DATA_OUT <- "output/06d_closure_contrast"; PLOTS_OUT <- "plots/06d_closure_contrast"
+DENOM <- { a <- grep("^--denom=", ARGS, value = TRUE); if (length(a)) tolower(sub(".*=", "", a[1])) else "all" }
+stopifnot(DENOM %in% c("all", "open"))   # --denom=open: the sweep of 05 --denom=open, read and written in denom_open/
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+DATA_OUT <- dsub("output/06d_closure_contrast"); PLOTS_OUT <- dsub("plots/06d_closure_contrast")
 dir.create(DATA_OUT, recursive = TRUE, showWarnings = FALSE); dir.create(PLOTS_OUT, recursive = TRUE, showWarnings = FALSE)
 
 read_level <- function(l, s) {
-  f <- file.path("output/05_unified_diffusion", paste0(SURVEY, "_", l), paste0("unified_premium_results_", s, ".csv"))
+  f <- file.path(dsub(file.path("output/05_unified_diffusion", paste0(SURVEY, "_", l))), paste0("unified_premium_results_", s, ".csv"))
   if (!file.exists(f)) return(NULL)
   d <- fread(f, select = c("topology", "lambda", "run_id", "social_distance_h", "innovation_iul_Gamma", "num_adopters", "N_nodes"))
   d[topology == "GSS", topology := "NET"][, `:=`(level = l, seeding = s)][]

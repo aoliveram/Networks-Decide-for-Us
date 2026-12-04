@@ -29,6 +29,8 @@
 #   real - permuted with a run bootstrap (premium_qperm_diff.csv) and the premium in the row h = 1 (gate fully
 #   open) with real and permuted q and their paired difference (gate_open_qperm.csv). Run it with
 #   --lambdas-premium= the full grid to get every lambda.
+#   --denom=open: exposure over open ties (run_condition(..., denom_open = TRUE)); reads the denom_open/ sweep of 05 and
+#   writes to output/06e_consolidation/denom_open/ (then <tag>/).
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(parallel) }))
 source("scripts/05_unified_engine.R")
@@ -42,7 +44,11 @@ num_list <- function(k, d) { a <- grep(paste0("^--", k, "="), ARGS, value = TRUE
 LAM_CORNER <- num_list("lambdas", LAMBDA_GRID); LAM_PREM <- num_list("lambdas-premium", c(0.5, 0.7, 1.0, 1.5))
 TAG <- { a <- grep("^--tag=", ARGS, value = TRUE); if (length(a)) sub(".*=", "", a) else "" }
 SKIP_CORNER <- "--skip-corner" %in% ARGS; SAVE_CELLS <- "--save-cells" %in% ARGS
-OUT <- if (nzchar(TAG)) file.path("output/06e_consolidation", TAG) else "output/06e_consolidation"
+DENOM <- { a <- grep("^--denom=", ARGS, value = TRUE); if (length(a)) tolower(sub(".*=", "", a[1])) else "all" }
+stopifnot(DENOM %in% c("all", "open"))   # --denom=open: exposure over open ties, read and written in denom_open/
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+OUT <- if (nzchar(TAG)) file.path(dsub("output/06e_consolidation"), TAG) else dsub("output/06e_consolidation")
+sweep_dir <- function(S) { d <- dsub(sprintf("output/05_unified_diffusion/%s_x2", S)); if (nzchar(TAG)) file.path(d, TAG) else d }
 dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 NEED <- unique(c(SURVEYS, SWAP[SURVEYS]))
 NETS <- lapply(setNames(NEED, NEED), function(S) readRDS(sprintf("data/02_calibrated_networks/%s_x2.rds", S)))
@@ -76,7 +82,7 @@ sim <- function(S, k, conds, HS, GS, LAMS) {
     top <- nt[[topo]]; seeds <- draw_seeds(top, k, topo, "random"); W <- gate_matrix(top, HS)
     ctx <- build_exposure_ctx(top, k, as.integer(topo == "DP"), EXPOSURE_CONDITIONS["base"])
     rbindlist(lapply(names(Q), function(cn) rbindlist(lapply(LAMS, function(l) {
-      r <- run_condition(top, W, ctx, EXPOSURE_CONDITIONS$base, Q[[cn]], seeds, k, l, topo, HS, GS)
+      r <- run_condition(top, W, ctx, EXPOSURE_CONDITIONS$base, Q[[cn]], seeds, k, l, topo, HS, GS, denom_open = DENOM == "open")
       data.table(survey = S, run = k, topo = topo, cond = cn, lambda = l, h = rep(HS, each = length(GS)), G = rep(GS, length(HS)),
                  phi = r[, "num_adopters"] / nt$n)
     }))))
@@ -100,8 +106,7 @@ corner <- merge(
 corner[, swap_with := SWAP[survey]]
 corner <- upsert(corner, "corner.csv"); print(corner[survey %in% SURVEYS], digits = 3)
 for (S in SURVEYS) {                                  # the real condition must reproduce the sweep
-  sdir <- sprintf("output/05_unified_diffusion/%s_x2", S); if (nzchar(TAG)) sdir <- file.path(sdir, TAG)
-  f <- file.path(sdir, "unified_premium_results_random.csv"); if (!file.exists(f)) next
+  f <- file.path(sweep_dir(S), "unified_premium_results_random.csv"); if (!file.exists(f)) next
   sw <- dcast(fread(f)[lambda %in% LAM_CORNER], lambda + run_id + social_distance_h + innovation_iul_Gamma ~ topology, value.var = "num_adopters")
   m <- merge(w[survey == S & cond == "real"], sw, by.x = c("lambda", "run", "h", "G"), by.y = c("lambda", "run_id", "social_distance_h", "innovation_iul_Gamma"))
   message(S, ": real condition identical to the sweep in ", sum(abs(m$NET.x * 1000 - m$NET.y) < 1e-6 & abs(m$DP.x * 1000 - m$DP.y) < 1e-6), " of ", nrow(m), " cells")
@@ -132,7 +137,7 @@ if (SAVE_CELLS) {
                 h1w[, c(boot(d), cond = "real - perm"), by = .(survey, lambda)])
   gate <- upsert(gate, "gate_open_qperm.csv"); print(gate[survey %in% SURVEYS], digits = 3)
   for (S in SURVEYS) {                                # the real condition must reproduce the sweep (part 3 cells)
-    f <- sprintf("output/05_unified_diffusion/%s_x2/unified_premium_results_random.csv", S); if (!file.exists(f)) next
+    f <- file.path(sweep_dir(S), "unified_premium_results_random.csv"); if (!file.exists(f)) next
     sw <- dcast(fread(f)[round(lambda, 6) %in% round(LAM_PREM, 6)], lambda + run_id + social_distance_h + innovation_iul_Gamma ~ topology, value.var = "num_adopters")
     w3 <- dcast(res3[survey == S & cond == "real"], run + lambda + h + G ~ topo, value.var = "phi")
     sw[, `:=`(lk = round(lambda * 10), hk = round(social_distance_h * 24), Gk = round(innovation_iul_Gamma * 40))]

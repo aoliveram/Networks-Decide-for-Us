@@ -55,6 +55,8 @@
 # Usage (repo root): Rscript scripts/06k_noisy_rule.R [--surveys=GSS,ATP,GSS14,ELSOC] [--lambdas=0.7,1,1.5]
 #   [--sigmas=0,0.1,0.25,0.5] [--test]   2>&1 | tee logs/06k_noisy_rule.log
 #   --test: 2 networks, lambda 1.0, sandbox output/06k_noisy_rule/_test. Runtime: ~3-4 min per survey, 8 cores.
+#   --denom=open: exposure over open ties (run_exposure_grid(..., denom_open = TRUE)); checks against the denom_open/
+#   sweep of 05 and writes to output/06k_noisy_rule/denom_open/ (figure in plots/06k_noisy_rule/denom_open/).
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(igraph); library(parallel); library(ggplot2) }))
 Sys.setenv(OMP_NUM_THREADS = "1")
@@ -68,8 +70,10 @@ LAMS <- as.numeric(sprintf("%.1f", as.numeric(arg_list("lambdas", if (TEST) "1.0
 SIGMAS <- as.numeric(arg_list("sigmas", c(0, 0.1, 0.25, 0.5)))
 stopifnot(SIGMAS[1] == 0)                              # sigma = 0 is the reference of every paired difference
 NCORE <- 8L
-OUT <- if (TEST) "output/06k_noisy_rule/_test" else "output/06k_noisy_rule"
-FIG <- if (TEST) file.path(OUT, "plots") else "plots/06k_noisy_rule"
+DENOM <- tolower(arg_list("denom", "all")[1]); stopifnot(DENOM %in% c("all", "open"))   # exposure over all contacts / open ties
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+OUT <- dsub(if (TEST) "output/06k_noisy_rule/_test" else "output/06k_noisy_rule")
+FIG <- if (TEST) file.path(OUT, "plots") else dsub("plots/06k_noisy_rule")
 for (p in c(OUT, FIG)) dir.create(p, recursive = TRUE, showWarnings = FALSE)
 HS <- seq(0, 1, by = 1/24); GS <- seq(0, 1, by = 0.025)
 EPS_SEED <- c(GSS = 660000L, ATP = 661000L, GSS14 = 662000L, ELSOC = 663000L)
@@ -89,7 +93,7 @@ upsert <- function(d, file) {                          # replace the rows of the
 grid_call <- function(top, W, ctx, q, Gs, lam, seeds, SM)
   run_exposure_grid(top$src, top$dst, W, ctx$none$slot, ctx$none$slot_n, ctx$none$slot_ego, 0, 0,
                     ctx$pairs_none$tri_ptr, ctx$pairs_none$tri_f, 0, ctx$pairs_none$eN,
-                    q, Gs, lam, as.integer(seeds), SM, 5000L)[, "num_adopters"]
+                    q, Gs, lam, as.integer(seeds), SM, 5000L, DENOM == "open")[, "num_adopters"]
 sim <- function(S, k) {
   nt <- make_pair(NETS[[S]][[k]], k, "random"); L <- eps_L(S, k, nt$n)
   rbindlist(lapply(c("NET", "DP"), function(topo) {
@@ -118,7 +122,7 @@ RES <- rbindlist(lapply(SURVEYS, function(S) {
 # ---- checks -----------------------------------------------------------------------------------------------
 # 1. variant (a) with sigma = 0 reproduces the sweep of 05, cell by cell
 for (S in SURVEYS) {
-  f <- sprintf("output/05_unified_diffusion/%s_x2/unified_premium_results_random.csv", S)
+  f <- file.path(dsub(sprintf("output/05_unified_diffusion/%s_x2", S)), "unified_premium_results_random.csv")
   if (!file.exists(f)) { message("not found (check skipped): ", f); next }
   sw <- fread(f)[run_id %in% RUNS(S)][, `:=`(lambda = round(lambda, 6), social_distance_h = round(social_distance_h, 6), innovation_iul_Gamma = round(innovation_iul_Gamma, 6))]
   sw <- dcast(sw[lambda %in% round(LAMS, 6)], lambda + run_id + social_distance_h + innovation_iul_Gamma ~ topology, value.var = "num_adopters")
@@ -134,10 +138,11 @@ cascade_noisy_R <- function(top, q, n, seeds, h, Gamma, lambda, sim_seed, spont)
   tau <- pmax(0, (q - Gamma) / lambda)
   w <- sigmoid_gate(top$edge_d, h); set.seed(sim_seed)
   E <- length(w) %/% 2L; coin <- runif(E) <= w[seq_len(E)]; open <- c(coin, coin)
+  den <- if (DENOM == "open") tabulate(top$dst[open], nbins = n) else top$deg   # open: E = a / d_open (0 if no open tie)
   a <- rep(FALSE, n); a[seeds] <- TRUE
   repeat {
     cnt <- tabulate(top$dst[a[top$src] & open], nbins = n)
-    new <- !a & (cnt > 0L | spont) & cnt / top$deg >= tau
+    new <- !a & (cnt > 0L | spont) & ifelse(den > 0, cnt / den, 0) >= tau
     if (!any(new)) break
     a[new] <- TRUE
   }

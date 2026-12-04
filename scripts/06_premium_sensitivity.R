@@ -30,6 +30,7 @@
 #   checks it against the main sweep on the common lambdas, and writes to
 #   output|plots/06_premium_sensitivity/<set>/<tag>/. The report ends with the lambda-mean premium
 #   over the grid (0.5-1.5 since Prompt 6.3: the headline), over 0.5-1.0 (continuity) and each lambda >= 1.
+#   --denom=open reads the sweep of 05 --denom=open (<set>/denom_open/) and writes to <set>/denom_open/ (then <tag>/).
 #
 # Point estimates only; 06b_premium_bootstrap.R gives these statistics their
 # run-bootstrap intervals. Runtime: ~1-2 min.
@@ -47,7 +48,10 @@ SET <- sub("^--set=", "", grep("^--set=", ARGS, value = TRUE))
 if (length(SET) == 0) SET <- "GSS_x2"
 SURVEY <- sub("_.*", "", SET)
 TAG <- sub("^--tag=", "", grep("^--tag=", ARGS, value = TRUE))
-sub_tag <- function(p) if (length(TAG) && nzchar(TAG)) file.path(p, TAG) else p
+DENOM <- { a <- grep("^--denom=", ARGS, value = TRUE); if (length(a)) tolower(sub(".*=", "", a[1])) else "all" }
+stopifnot(DENOM %in% c("all", "open"))   # --denom=open: the sweep of 05 --denom=open, read and written in denom_open/
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+sub_tag <- function(p) { p <- dsub(p); if (length(TAG) && nzchar(TAG)) file.path(p, TAG) else p }
 
 DATA_OUT  <- sub_tag(file.path("output/06_premium_sensitivity", SET))
 PLOTS_OUT <- sub_tag(file.path("plots/06_premium_sensitivity", SET))
@@ -62,7 +66,7 @@ raw$topology[raw$topology == "GSS"] <- "NET"          # label used until 2026-11
 NET_LAB <- paste(sub("_", " ", SET))                  # e.g. "GSS x2", for the figures
 LAMBDAS <- sort(unique(raw$lambda))
 message("Loaded ", nrow(raw), " rows; lambdas: ", paste(LAMBDAS, collapse = ", "))
-MAIN_CSV <- file.path("output/05_unified_diffusion", SET, paste0("unified_premium_results_", SEEDING, ".csv"))
+MAIN_CSV <- file.path(dsub(file.path("output/05_unified_diffusion", SET)), paste0("unified_premium_results_", SEEDING, ".csv"))
 if (length(TAG) && nzchar(TAG) && file.exists(MAIN_CSV)) {   # a tagged sweep must reproduce the main one on common lambdas
   key <- c("topology", "lambda", "run_id", "social_distance_h", "innovation_iul_Gamma")
   mm <- merge(raw[, c(key, "num_adopters")], read.csv(MAIN_CSV)[, c(key, "num_adopters")], by = key)

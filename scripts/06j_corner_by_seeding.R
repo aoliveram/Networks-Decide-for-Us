@@ -14,15 +14,21 @@
 # Outputs: output/06j_corner_by_seeding/corner_by_seeding.csv
 #          plots/06j_corner_by_seeding/corner_by_seeding.pdf
 # Usage (repo root): Rscript scripts/06j_corner_by_seeding.R    (~1 min)
+#   --denom=open reads the denom_open/ sweeps of 05 and writes to output|plots/06j_corner_by_seeding/denom_open/
+#   (with open ties the twin also wins in a second region, low h and low Gamma: whole-plane minus upper-half cells).
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(ggplot2) }))
-OUT <- "output/06j_corner_by_seeding"; FIG <- "plots/06j_corner_by_seeding"
+ARGS <- commandArgs(trailingOnly = TRUE)
+DENOM <- { a <- grep("^--denom=", ARGS, value = TRUE); if (length(a)) tolower(sub(".*=", "", a[1])) else "all" }
+stopifnot(DENOM %in% c("all", "open"))   # --denom=open: the sweep of 05 --denom=open, read and written in denom_open/
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+OUT <- dsub("output/06j_corner_by_seeding"); FIG <- dsub("plots/06j_corner_by_seeding")
 for (p in c(OUT, FIG)) dir.create(p, recursive = TRUE, showWarnings = FALSE)
 options(width = 200)
 SURVEYS <- c("GSS", "ATP", "GSS14", "ELSOC"); SEEDINGS <- c("random", "central", "marginal", "closeness", "eigen")
 LAB <- c(GSS = "GSS 2004", ATP = "ATP 2014", GSS14 = "GSS 2014", ELSOC = "ELSOC 2018")
 RES <- rbindlist(lapply(SURVEYS, function(S) rbindlist(lapply(SEEDINGS, function(sd) {
-  f <- sprintf("output/05_unified_diffusion/%s_x2/unified_premium_results_%s.csv", S, sd)
+  f <- file.path(dsub(sprintf("output/05_unified_diffusion/%s_x2", S)), sprintf("unified_premium_results_%s.csv", sd))
   if (!file.exists(f)) { message("missing (skipped): ", f); return(NULL) }
   x <- fread(f)
   w <- dcast(x, lambda + run_id + social_distance_h + innovation_iul_Gamma ~ topology, value.var = "num_adopters")

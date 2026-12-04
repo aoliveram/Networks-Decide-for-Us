@@ -24,12 +24,18 @@
 #            06e: box h >= 0.6, Gamma 0.275-0.45, and the whole upper half h >= 0.6), cells.rds
 #          plots/06i_q_format/q_format_corner.pdf
 # Usage (repo root): Rscript scripts/06i_q_format.R 2>&1 | tee logs/06i_q_format.log    (~1 min, 8 cores)
+#   --denom=open: exposure over open ties; checks c09 against the denom_open/ sweep of 05 and writes to
+#   output|plots/06i_q_format/denom_open/.
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(igraph); library(parallel); library(ggplot2) }))
 Sys.setenv(OMP_NUM_THREADS = "1")
 source("scripts/05_unified_engine.R")
 source("scripts/01_survey_data.R")
-OUT <- "output/06i_q_format"; FIG <- "plots/06i_q_format"
+ARGS <- commandArgs(trailingOnly = TRUE)
+DENOM <- { a <- grep("^--denom=", ARGS, value = TRUE); if (length(a)) tolower(sub(".*=", "", a[1])) else "all" }
+stopifnot(DENOM %in% c("all", "open"))   # --denom=open: exposure over open ties, read and written in denom_open/
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+OUT <- dsub("output/06i_q_format"); FIG <- dsub("plots/06i_q_format")
 for (p in c(OUT, FIG)) dir.create(p, recursive = TRUE, showWarnings = FALSE)
 options(width = 200)
 HS <- seq(0, 1, by = 1/24); GS <- seq(0, 1, by = 0.025); LAMS <- LAMBDA_GRID
@@ -70,7 +76,7 @@ sim <- function(k) {
     top <- nt[[topo]]; seeds <- draw_seeds(top, k, topo, "random"); W <- gate_matrix(top, HS)
     ctx <- build_exposure_ctx(top, k, as.integer(topo == "DP"), EXPOSURE_CONDITIONS["base"])
     rbindlist(lapply(names(Q), function(cn) rbindlist(lapply(LAMS, function(l) {
-      r <- run_condition(top, W, ctx, EXPOSURE_CONDITIONS$base, Q[[cn]], seeds, k, l, topo, HS, GS)
+      r <- run_condition(top, W, ctx, EXPOSURE_CONDITIONS$base, Q[[cn]], seeds, k, l, topo, HS, GS, denom_open = DENOM == "open")
       data.table(run = k, topo = topo, q = cn, lambda = l, h = rep(HS, each = length(GS)), G = rep(GS, length(HS)), phi = r[, "num_adopters"] / nt$n)
     }))))
   }))
@@ -80,7 +86,7 @@ RES <- rbindlist(mclapply(seq_len(NN), sim, mc.cores = 8L))
 saveRDS(RES, file.path(OUT, "cells.rds"))
 message(format(Sys.time(), "%H:%M:%S"), "  simulations done (", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), " min)")
 # check: the c09 condition reproduces the sweep of 05
-for (f in "output/05_unified_diffusion/ELSOC_x2/unified_premium_results_random.csv") {
+for (f in file.path(dsub("output/05_unified_diffusion/ELSOC_x2"), "unified_premium_results_random.csv")) {
   if (!file.exists(f)) { message("not found (check skipped): ", f); next }
   sw <- fread(f); sw <- sw[lambda %in% LAMS]
   w <- dcast(RES[q == "c09" & lambda %in% unique(sw$lambda)], run + lambda + h + G ~ topo, value.var = "phi")
