@@ -84,3 +84,11 @@ output/06i_q_format/*.rds
 
 # Prompt 7b.1: cell results of 06k_noisy_rule.R (~9 min, seeded); paragraph.txt next to them IS tracked
 output/06k_noisy_rule/*.rds
+
+# paper-NDFU: only presentations and three conference abstracts are public (user, 2026-12-01);
+# drafts, the SN26 manuscript, sections, references.bib and notes stay local
+paper-NDFU/*
+!paper-NDFU/presentations/
+!paper-NDFU/abstract-netsci26/
+!paper-NDFU/abstract-cpin2/
+!paper-NDFU/abstract-eusn26/
