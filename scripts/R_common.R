@@ -21,9 +21,12 @@ REG <- list(plane = rep(TRUE, length(CELL_H)), h_selective = CELL_H <= 0.5 + 1e-
 
 # one network of one configuration. gate: function(top, H) -> W (pass probability of each tie, a column per h);
 # seeds_fun(top, k, topo) -> seed nodes; q: vector or NULL (V(g)$mur_score)
-sim_net <- function(g, k, dp_from = g, d_mat = gower_of(g), gate = gate_matrix, seeds_fun = function(top, k, topo) draw_seeds(top, k, topo, "random"),
+# seeding (Prompt 9.1-C, 2026-12-02): one of the five strategies of 05 (default "random": the runs R1-R9 are unchanged);
+# it sets the primary node of the default seeds_fun and the centralities make_pair() computes
+sim_net <- function(g, k, dp_from = g, d_mat = gower_of(g), gate = gate_matrix, seeding = "random",
+                    seeds_fun = function(top, k, topo) draw_seeds(top, k, topo, seeding),
                     q = NULL, lams = LAMS, denoms = c("all", "open")) {
-  nt <- make_pair(g, k, "random", d_mat = d_mat, dp_from = dp_from); if (is.null(q)) q <- nt$q
+  nt <- make_pair(g, k, seeding, d_mat = d_mat, dp_from = dp_from); if (is.null(q)) q <- nt$q
   arr <- array(0L, c(length(CELL_H), 2L, length(lams), length(denoms)), list(NULL, c("NET", "DP"), sprintf("%.2f", lams), denoms))
   for (topo in c("NET", "DP")) {
     top <- nt[[topo]]; seeds <- seeds_fun(top, k, topo); W <- gate(top, HS)
@@ -60,17 +63,19 @@ paired <- function(d, ref, by = c("survey", "denom", "region", "lam")) {   # con
   setorder(m, run)
   m[, { b <- bci(gap - gap_ref); a <- bci(NET - NET_ref); c0 <- bci(DP - DP_ref)
         .(d_gap = b[1], lo = b[2], hi = b[3], d_NET = a[1], NET_lo = a[2], NET_hi = a[3], d_DP = c0[1], DP_lo = c0[2], DP_hi = c0[3], runs = .N) }, by = c("config", by)] }
-# identity of a run_config label with the sweep of 05 (all-contacts denominator), cell by cell
-check_05 <- function(label, S, level = "x2", sub = "", lams = LAMS) {
+# identity of a run_config label with the sweep of 05, cell by cell (default: all-contacts denominator, random seeding;
+# for denom = "open" pass sub = "denom_open")
+check_05 <- function(label, S, level = "x2", sub = "", lams = LAMS, seeding = "random", denom = "all") {
   if (TEST) return(invisible())
-  f <- file.path("output/05_unified_diffusion", paste0(S, "_", level), sub, "unified_premium_results_random.csv")
+  f <- file.path("output/05_unified_diffusion", paste0(S, "_", level), sub, paste0("unified_premium_results_", seeding, ".csv"))
   L <- readRDS(file.path(CORR, "cells", paste0(gsub("[^A-Za-z0-9_.-]", "_", label), ".rds")))
   d <- fread(f, select = c("topology", "lambda", "run_id", "social_distance_h", "innovation_iul_Gamma", "num_adopters"))
   same <- 0L; tot <- 0L
   for (j in seq_along(L)) for (l in lams) for (tp in c("NET", "DP")) {
     x <- d[run_id == j & topology == tp & abs(lambda - l) < 1e-9][order(social_distance_h, innovation_iul_Gamma)]$num_adopters
-    y <- L[[j]]$arr[, tp, sprintf("%.2f", l), "all"]; stopifnot(length(x) == length(y)); same <- same + sum(x == y); tot <- tot + length(y) }
-  message(sprintf("CHECK %s = sweep of 05 (%s_%s %s): %d of %d cells %s", label, S, level, sub, same, tot, if (same == tot) "-- PASSED" else "-- FAILED"))
+    y <- L[[j]]$arr[, tp, sprintf("%.2f", l), denom]; stopifnot(length(x) == length(y)); same <- same + sum(x == y); tot <- tot + length(y) }
+  message(sprintf("CHECK %s = sweep of 05 (%s_%s %s %s, denominator %s): %d of %d cells %s", label, S, level, sub, seeding, denom, same, tot,
+                  if (same == tot) "-- PASSED" else "-- FAILED"))
   stopifnot(same == tot)
 }
 fp <- function(x, lo, hi) sprintf("%.2f [%.2f, %.2f]", x, lo, hi)
