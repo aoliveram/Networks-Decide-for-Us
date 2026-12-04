@@ -166,6 +166,11 @@ IntegerVector run_unified_cpp(IntegerVector src, IntegerVector dst, IntegerVecto
 // netdiffuseR on the graph of open ties. A node with no open tie is never reached (E_i = 0). With
 // denom_open = FALSE nothing changes (the denominator is fixed before the grid, as always).
 //
+// denom_fix (default empty; R13, 2026-12-03, scripts/R13_anchored_denominator.R): a vector of n denominators that
+// REPLACES the computed one in every cell of the call (base exposure only: theta = kappa = 0). R13 passes, per cell, each
+// node's number of open ties in the OBSERVED network (the "anchored" denominator) and runs both topologies with it. Empty:
+// nothing changes.
+//
 // Adoption is permanent and the gate frozen, so exposure only grows when a contact adopts:
 // the cascade is monotone and stops at the first step without new adopters (a fixed point;
 // max_steps is only a guard). Output per grid cell (rows h-major: row = hi * nG + gi):
@@ -185,7 +190,8 @@ IntegerMatrix run_exposure_grid(IntegerVector src, IntegerVector dst, NumericMat
                                 IntegerVector eN,
                                 NumericVector q, NumericVector Gammas, double lambda,
                                 IntegerVector seeds, IntegerMatrix sim_seed, int max_steps,
-                                bool denom_open = false) {
+                                bool denom_open = false,
+                                NumericVector denom_fix = NumericVector::create()) {
   const int n = q.size();
   const int m = src.size();          // directed edges: rows 0..E-1 and E..2E-1 (same tie twice)
   const int E = m / 2;
@@ -209,6 +215,12 @@ IntegerMatrix run_exposure_grid(IntegerVector src, IntegerVector dst, NumericMat
   for (int s = 0; s < S; ++s) { Aslot_n[s] = Aform(slot_n[s], theta, kappa_c); denom[slot_ego[s] - 1] += Aslot_n[s]; }
   for (int i = 0; i < n; ++i) denom[i] += 2.0 * kappa_p * eN[i];
   std::vector<int> slot_open(denom_open ? S : 0);   // denom_open: open ties per slot, per cell
+  const bool fix = denom_fix.size() > 0;
+  if (fix) {
+    if (denom_fix.size() != n) stop("denom_fix must have one value per node");
+    if (!plain || denom_open) stop("denom_fix: base exposure and denom_open = FALSE only");
+    for (int i = 0; i < n; ++i) denom[i] = denom_fix[i];
+  }
 
   std::vector<char> is_seed(n, 0);
   for (int s = 0; s < seeds.size(); ++s) is_seed[seeds[s] - 1] = 1;

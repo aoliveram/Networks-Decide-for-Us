@@ -36,6 +36,10 @@
 #   Rscript scripts/05_unified_diffusion_sweep_main.R --skip-analysis      # only steps 1-3
 #   Rscript scripts/05_unified_diffusion_sweep_main.R --skip-sweep         # only steps 4-10
 #   Rscript scripts/05_unified_diffusion_sweep_main.R --surveys=ELSOC,GSS14
+#   Rscript scripts/05_unified_diffusion_sweep_main.R --surveys=GSS,ATP,GSS14,ELSOC --denom=open
+#     --denom=open (X1, 2026-12-01: exposure over the ties that pass the gate) is passed to every step
+#     (05, 06, 06b, 06c, 06d, 06e, 06f, 07, 06j, 06i), which read and write in denom_open/ subfolders;
+#     the two engine checks run as always. --denom=all (default) = the calls of before, unchanged.
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ARGS <- commandArgs(trailingOnly = TRUE)
 arg_list <- function(k, d) { a <- grep(paste0("^--", k, "="), ARGS, value = TRUE)
@@ -46,6 +50,8 @@ SEEDINGS <- arg_list("seedings", c("random", "central", "marginal", "closeness",
 stopifnot(all(SURVEYS %in% c("GSS", "ATP", "GSS14", "ELSOC")), all(LEVELS %in% c("x1", "x2")),
           all(SEEDINGS %in% c("random", "central", "marginal", "closeness", "eigen")))
 SKIP_ANALYSIS <- "--skip-analysis" %in% ARGS; SKIP_SWEEP <- "--skip-sweep" %in% ARGS
+DENOM <- tolower(arg_list("denom", "all")[1]); stopifnot(DENOM %in% c("all", "open"))
+DA <- if (DENOM == "open") "--denom=open" else character(0)   # passed to every step; with all, the calls of before
 ALL_FIVE <- setequal(SEEDINGS, c("random", "central", "marginal", "closeness", "eigen"))
 
 rscript <- file.path(R.home("bin"), "Rscript")
@@ -73,32 +79,32 @@ banner("netdiffuseR REFERENCE"); run("05_netdiffuser_reference.R")
 
 for (s in SURVEYS) for (l in LEVELS) for (sd in SEEDINGS) {
   banner("SWEEP ", s, "_", l, " | seeding ", toupper(sd))
-  run("05_unified_diffusion_sweep.R", c(paste0("--survey=", s), paste0("--level=", l), paste0("--seeding=", sd)))
+  run("05_unified_diffusion_sweep.R", c(paste0("--survey=", s), paste0("--level=", l), paste0("--seeding=", sd), DA))
 }
 }
 
 if (!SKIP_ANALYSIS) {
   for (s in SURVEYS) for (l in LEVELS) {
     set <- paste0(s, "_", l)
-    for (sd in SEEDINGS) { banner("06 ", set, " | ", sd); run("06_premium_sensitivity.R", c(paste0("--set=", set), paste0("--seeding=", sd)), fatal = FALSE) }
-    if (ALL_FIVE) { banner("06b ", set); run("06b_premium_bootstrap.R", paste0("--set=", set), fatal = FALSE) }
-    banner("06c ", set); run("06c_exposure_axis.R", paste0("--set=", set), fatal = FALSE)
+    for (sd in SEEDINGS) { banner("06 ", set, " | ", sd); run("06_premium_sensitivity.R", c(paste0("--set=", set), paste0("--seeding=", sd), DA), fatal = FALSE) }
+    if (ALL_FIVE) { banner("06b ", set); run("06b_premium_bootstrap.R", c(paste0("--set=", set), DA), fatal = FALSE) }
+    banner("06c ", set); run("06c_exposure_axis.R", c(paste0("--set=", set), DA), fatal = FALSE)
   }
   if (all(c("x1", "x2") %in% LEVELS))
-    for (s in SURVEYS) { banner("06d ", s); run("06d_closure_contrast.R", paste0("--survey=", s), fatal = FALSE) }
-  if ("x2" %in% LEVELS) { banner("06e consolidation"); run("06e_consolidation.R", paste0("--surveys=", paste(SURVEYS, collapse = ",")), fatal = FALSE) }
+    for (s in SURVEYS) { banner("06d ", s); run("06d_closure_contrast.R", c(paste0("--survey=", s), DA), fatal = FALSE) }
+  if ("x2" %in% LEVELS) { banner("06e consolidation"); run("06e_consolidation.R", c(paste0("--surveys=", paste(SURVEYS, collapse = ",")), DA), fatal = FALSE) }
   S6F <- intersect(SURVEYS, c("GSS", "ATP"))            # 06f is about the rule: GSS and ATP sets
   if (length(S6F)) {
     banner("06f rule robustness")
     run("06f_rule_robustness.R", c(paste0("--sets=", paste(outer(S6F, LEVELS, paste, sep = "_"), collapse = ",")),
-                                   paste0("--seedings=", paste(SEEDINGS, collapse = ","))), fatal = FALSE)
+                                   paste0("--seedings=", paste(SEEDINGS, collapse = ",")), DA), fatal = FALSE)
   }
-  for (s in SURVEYS) { banner("07 ", s); run("07_structural_diagnosis.R", paste0("--survey=", s), fatal = FALSE) }
-  if ("x2" %in% LEVELS) { banner("06j corner by seeding"); run("06j_corner_by_seeding.R", fatal = FALSE) }
-  if ("ELSOC" %in% SURVEYS && "x2" %in% LEVELS) { banner("06i q format (ELSOC)"); run("06i_q_format.R", fatal = FALSE) }
+  for (s in SURVEYS) { banner("07 ", s); run("07_structural_diagnosis.R", c(paste0("--survey=", s), DA), fatal = FALSE) }
+  if ("x2" %in% LEVELS) { banner("06j corner by seeding"); run("06j_corner_by_seeding.R", DA, fatal = FALSE) }
+  if ("ELSOC" %in% SURVEYS && "x2" %in% LEVELS) { banner("06i q format (ELSOC)"); run("06i_q_format.R", DA, fatal = FALSE) }
 }
 
-banner("ALL DONE in ", round(as.numeric(difftime(Sys.time(), t_all, units = "mins")), 1), " min")
+banner("ALL DONE (denominator ", DENOM, ") in ", round(as.numeric(difftime(Sys.time(), t_all, units = "mins")), 1), " min")
 message("Sweep:    output/05_unified_diffusion/<set>/  (unified_premium_results_<seeding>.csv, exposure_axis_<seeding>.rds)")
 message("Premium:  output/06_premium_sensitivity/<set>/, output/06b_premium_bootstrap/<set>/, output/06c_exposure_axis/<set>/,")
 message("          output/06d_closure_contrast/, output/06e_consolidation/, output/06f_rule_robustness/, output/06i_q_format/")

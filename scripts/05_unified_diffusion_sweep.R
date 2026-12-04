@@ -61,6 +61,11 @@
 #     output|plots/05_unified_diffusion/<SET>/<tag>/, so the main results are untouched. A cell's
 #     result does not depend on the grid (one simulation seed per cell): the common lambdas of a
 #     tagged sweep reproduce the main one exactly. 06 and 06e read it with the same --tag=.
+#   Rscript scripts/05_unified_diffusion_sweep.R --denom=open             # exposure over OPEN ties
+#     --denom=open divides the exposure by the contacts whose tie passes the gate in that simulation
+#     (run_condition(..., denom_open = TRUE); the main denominator since X1, 2026-12-01). Everything is
+#     written to output|plots/05_unified_diffusion/<SET>/denom_open/ (then <tag>/), and the checkpoints'
+#     fingerprint includes it. --denom=all (default) = all contacts, the former main model, unchanged.
 #   Rscript scripts/05_unified_diffusion_sweep_main.R                     # everything, then 06-07
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -80,11 +85,14 @@ SEEDING <- arg("seeding", "random")
 stopifnot(SEEDING %in% c("random", "central", "marginal", "closeness", "eigen"))
 COND_ARG <- arg("conditions", "all")
 TAG <- arg("tag", "")                    # sensitivity sets in a subfolder
+DENOM <- tolower(arg("denom", "all"))    # exposure denominator: all contacts (default) or open ties
+stopifnot(DENOM %in% c("all", "open"))
 SET <- paste0(SURVEY, "_", LEVEL)
 
 # ------------------------------- configuration -------------------------------
 NET_FILE  <- file.path("data/02_calibrated_networks", paste0(SET, ".rds"))
-sub_tag   <- function(p) if (nzchar(TAG)) file.path(p, TAG) else p
+# --denom=open: everything under <SET>/denom_open/ (then <tag>/ if given); --denom=all: unchanged
+sub_tag   <- function(p) { if (DENOM == "open") p <- file.path(p, "denom_open"); if (nzchar(TAG)) file.path(p, TAG) else p }
 DATA_OUT  <- sub_tag(file.path(if (TEST_MODE) "output/05_unified_diffusion/_test" else "output/05_unified_diffusion", SET))
 PLOTS_OUT <- if (TEST_MODE) DATA_OUT else sub_tag(file.path("plots/05_unified_diffusion", SET))
 CKPT_DIR  <- file.path(DATA_OUT, "checkpoints", SEEDING)
@@ -112,14 +120,16 @@ dp_nets <- if (LEVEL == "x2") nets else readRDS(DP_FILE)
 stopifnot(length(nets) >= N_RUNS, length(dp_nets) >= N_RUNS)
 # fingerprint of what a checkpoint depends on: network, twin source, grid, lambdas, seeding
 edges_md5 <- function(g) digest::digest(as_edgelist(g, names = FALSE), algo = "md5")
-FP <- vapply(seq_len(N_RUNS), function(r) digest::digest(list(edges_md5(nets[[r]]), edges_md5(dp_nets[[r]]),
-                                                              H_SWEEP, IUL_SWEEP, LAMBDAS, SEEDING), algo = "md5"), "")
+# (+ "denom_open" with --denom=open; with --denom=all the list, and so every fingerprint, is the one of before)
+FP <- vapply(seq_len(N_RUNS), function(r) digest::digest(c(list(edges_md5(nets[[r]]), edges_md5(dp_nets[[r]]),
+                                                                H_SWEEP, IUL_SWEEP, LAMBDAS, SEEDING),
+                                                           if (DENOM == "open") list("denom_open")), algo = "md5"), "")
 
 # --------------------------------- the sweep ----------------------------------
 ck_path <- function(cn, run) file.path(CKPT_DIR, cn, sprintf("run_%02d.rds", run))
 ck_done <- function(cn, run) { f <- ck_path(cn, run); file.exists(f) && identical(readRDS(f)$fp, FP[[run]]) }
 n_cells <- length(H_SWEEP) * length(IUL_SWEEP)
-message(format(Sys.time(), "%H:%M:%S"), "  ", SET, " | seeding ", toupper(SEEDING), " | ", length(CONDS),
+message(format(Sys.time(), "%H:%M:%S"), "  ", SET, " | seeding ", toupper(SEEDING), " | denominator ", DENOM, " | ", length(CONDS),
         " conditions x 2 topologies x ", length(LAMBDAS), " lambda x ", n_cells, " cells x ", N_RUNS, " networks = ",
         format(length(CONDS) * 2 * length(LAMBDAS) * n_cells * N_RUNS, big.mark = ","), " simulations")
 t_all <- Sys.time()
@@ -141,7 +151,7 @@ one_run <- function(run) {
     for (topo in TOPOLOGIES) for (li in seq_along(LAMBDAS)) {
       tp <- nt[[topo]]
       arr[, topo, li, ] <- run_condition(tp, tp$W, tp$ctx, CONDS[[cn]], nt$q, tp$seeds, run, LAMBDAS[li], topo,
-                                         H_SWEEP, IUL_SWEEP)[, OUTS]
+                                         H_SWEEP, IUL_SWEEP, denom_open = DENOM == "open")[, OUTS]
     }
     saveRDS(list(run = run, condition = cn, N = nt$n, fp = FP[[run]],
                  seeds = c(NET = length(nt$NET$seeds), DP = length(nt$DP$seeds)), res = arr), ck_path(cn, run))

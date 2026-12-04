@@ -38,6 +38,10 @@ ARGS <- commandArgs(trailingOnly = TRUE)
 SURVEY <- toupper(sub("^--survey=", "", grep("^--survey=", ARGS, value = TRUE)))
 if (length(SURVEY) == 0) SURVEY <- "GSS"
 stopifnot(SURVEY %in% c("GSS", "ATP", "GSS14", "ELSOC"))
+# --denom= (accepted for the runner): this script only describes the networks, no diffusion, so it does not
+# depend on the exposure denominator; with --denom=open it says so and stops without writing anything
+if (any(ARGS == "--denom=open")) { message("07: structural statistics only, independent of the denominator; ",
+                                           "see output/07_structural_diagnosis/", SURVEY, "/ (nothing to redo)"); quit(save = "no", status = 0) }
 NET_DIR  <- "data/02_calibrated_networks"
 SWAP_FAC <- 20                 # same niter factor as the DP twins of 05
 PLOTS    <- file.path("plots/07_structural_diagnosis", SURVEY)

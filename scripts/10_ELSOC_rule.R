@@ -19,7 +19,7 @@
 #   (c24 - 1)/4 (family, friends; same movement); q = q_c09 (01_survey_data.R: elsoc_panel()). Only
 #   respondents who name a movement answer c21-c24 (selection; IPW sensitivity below).
 # Identification ladder (none causal):
-#   S1  pooled 2016, 2018, 2022, q of the same wave (association; perceived E: UPPER BOUND)
+#   S1  pooled 2016, 2018, 2022, q of the same wave (association with perceived E; may over- or understate)
 #   S2  S1 + attributes, movement, identification
 #   S3  lagged q (2016/2018/2022 -> y of 2017/2019/2023); S3b 2018 and 2019 with q of 2018 (the jump of
 #       Gamma across the October 2019 outburst, E held fixed)
@@ -47,7 +47,7 @@
 #     paper-NDFU/sections/rule_in_the_data.tex and docs/MAKING-IT-BOTTOM-UP.tex; no number typed by hand)
 #   plots/10_ELSOC_rule/rule_lambda_ladder.pdf, rule_threshold.pdf
 # Usage (repo root): Rscript scripts/10_ELSOC_rule.R [--B=500] [--cores=8] 2>&1 | tee logs/10_ELSOC_rule.log
-# Runtime ~4 min with B = 500 on 8 cores.
+# Runtime ~15 s on 8 cores (B = 500; S7 two-stage bootstrap B7 = 2000).
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(fixest); library(mgcv); library(MASS); library(ggplot2); library(parallel) }))
 source("scripts/01_survey_data.R")
@@ -57,6 +57,7 @@ options(width = 180)
 ARGS <- commandArgs(trailingOnly = TRUE)
 arg <- function(k, d) { a <- grep(paste0("^--", k, "="), ARGS, value = TRUE); if (length(a)) sub(".*=", "", a[1]) else d }
 B <- as.integer(arg("B", 500)); NC <- as.integer(arg("cores", 8))
+B7 <- as.integer(arg("B7", 2000))      # S7: bootstrap of both stages (first stage re-estimated in every draw)
 t0 <- Sys.time()
 d <- elsoc_panel()
 
@@ -212,6 +213,25 @@ ids7 <- unique(r7$id); setkey(r7, id)
 bs7 <- do.call(rbind, mclapply(seq_len(B), function(b) { set.seed(5000 + b); s <- sample(ids7, replace = TRUE)
   tryCatch(stat7(r7[.(s), allow.cartesian = TRUE]), error = function(e) NULL) }, mc.cores = NC))
 S7 <- data.table(stat = names(est7), est = est7, lo = apply(bs7, 2, quantile, .025)[names(est7)], hi = apply(bs7, 2, quantile, .975)[names(est7)], n = nrow(r7))
+# Two-stage bootstrap of P2-P4 (2026-12-01; was scripts/R2_S7_first_stage_bootstrap.R): the population model and the
+# structural exposure are re-estimated in every draw (Manski 1993, note 7). Respondents of 2017 are redrawn; first and
+# second stage use the same draw. P1 and P5 keep the second-stage bootstrap above (columns lo_2nd, hi_2nd for all).
+F1 <- ypop ~ sex + agegrp + educ + relig + ideol
+FORM7b <- FORM7[c("P2", "P3", "P4")]
+second7 <- function(rr) { out <- c(); for (nm in names(FORM7b)) { b <- coef(wlogit(FORM7b[[nm]], rr))
+  out[paste0(nm, "_bEs")] <- b[["E_struct"]]; out[paste0(nm, "_bq")] <- b[["q"]]; out[paste0(nm, "_lambda_struct")] <- b[["E_struct"]] / -b[["q"]] }; out }
+p17b <- p17[, c("id", "w", "ypop", ATTR), with = FALSE]
+alb <- al[, c("idencuesta", ATTR), with = FALSE]; setnames(alb, "idencuesta", "id")
+r7b <- r7[, .(id, w, y, E, G, sex, agegrp, educ, relig, ideol, q)]
+first7 <- function(pd, rd) { m1 <- wlogit(F1, pd); a <- copy(alb)[, p := predict(m1, alb, type = "response")]
+  rr <- merge(rd, a[, .(E_struct = mean(p)), by = id], by = "id"); rr[, p_own := predict(m1, rr, type = "response")][] }
+e2 <- second7(first7(p17b, r7b)); stopifnot(max(abs(e2 - est7[names(e2)])) < 1e-8)
+ids17 <- unique(p17b$id); setkey(p17b, id); setkey(r7b, id)
+bs2 <- do.call(rbind, Filter(Negate(is.null), mclapply(seq_len(B7), function(b) { set.seed(90000 + b); s <- sample(ids17, replace = TRUE)
+  tryCatch(second7(first7(p17b[.(s), allow.cartesian = TRUE], r7b[.(s), nomatch = NULL, allow.cartesian = TRUE])), error = function(e) NULL) }, mc.cores = NC)))
+cat("S7 two-stage bootstrap:", nrow(bs2), "of", B7, "draws usable\n")
+S7[, `:=`(lo_2nd = lo, hi_2nd = hi, boot = "second stage")]
+S7[stat %in% colnames(bs2), `:=`(lo = apply(bs2, 2, quantile, .025)[stat], hi = apply(bs2, 2, quantile, .975)[stat], boot = "both stages")]
 fwrite(S7, file.path(OUT, "rule_struct_exposure.csv"))
 cat("S7 STRUCTURAL EXPOSURE (P1: perceived E on E_struct; P2 no controls; P3 + own attributes; P4 + own predicted p; P5 + perceived E):\n")
 print(S7, digits = 3)
@@ -337,12 +357,12 @@ saveRDS(list(S1 = FITS$S1, S3 = FITS$S3, S3b = FITS$S3b, ladder = LADDER, struct
 st <- function(s, k) LADDER[spec == s & stat == k]
 s7 <- function(k) S7[stat == k]
 LF <- rbind(
-  data.table(lab = "S1 perceived E, same wave", st("S1", "lambda")[, .(est, lo, hi)], kind = "perceived (upper bound)"),
-  data.table(lab = "S2 S1 + own attributes", st("S2", "lambda")[, .(est, lo, hi)], kind = "perceived (upper bound)"),
-  data.table(lab = "S3 lagged q", st("S3", "lambda")[, .(est, lo, hi)], kind = "perceived (upper bound)"),
-  data.table(lab = "S3b 2018-2019, q of 2018", st("S3b", "lambda")[, .(est, lo, hi)], kind = "perceived (upper bound)"),
-  data.table(lab = "S6 family only", st("S6", "lambda_fam")[, .(est, lo, hi)], kind = "perceived (upper bound)"),
-  data.table(lab = "S6 friends only", st("S6", "lambda_fri")[, .(est, lo, hi)], kind = "perceived (upper bound)"),
+  data.table(lab = "S1 perceived E, same wave", st("S1", "lambda")[, .(est, lo, hi)], kind = "perceived"),
+  data.table(lab = "S2 S1 + own attributes", st("S2", "lambda")[, .(est, lo, hi)], kind = "perceived"),
+  data.table(lab = "S3 lagged q", st("S3", "lambda")[, .(est, lo, hi)], kind = "perceived"),
+  data.table(lab = "S3b 2018-2019, q of 2018", st("S3b", "lambda")[, .(est, lo, hi)], kind = "perceived"),
+  data.table(lab = "S6 family only", st("S6", "lambda_fam")[, .(est, lo, hi)], kind = "perceived"),
+  data.table(lab = "S6 friends only", st("S6", "lambda_fri")[, .(est, lo, hi)], kind = "perceived"),
   data.table(lab = "S4 lagged E and lagged y", st("S4", "lambda_lag")[, .(est, lo, hi)], kind = "projection removed"),
   data.table(lab = "S7 structural E, no controls", s7("P2_lambda_struct")[, .(est, lo, hi)], kind = "projection removed"),
   data.table(lab = "S7 structural E + own attributes", s7("P3_lambda_struct")[, .(est, lo, hi)], kind = "projection removed"),
@@ -353,11 +373,11 @@ p2 <- ggplot(LF, aes(est, lab, colour = kind)) +
   annotate("rect", xmin = 1, xmax = 1.5, ymin = -Inf, ymax = Inf, alpha = 0.07, fill = "grey40") +
   geom_vline(xintercept = 0, colour = "grey60", linewidth = 0.3) +
   geom_errorbar(aes(xmin = lo, xmax = hi), width = 0.25, orientation = "y", na.rm = TRUE) + geom_point() +
-  scale_colour_manual(values = c(`perceived (upper bound)` = "#B03A2E", `projection removed` = "#1F618D"), name = NULL) +
+  scale_colour_manual(values = c(perceived = "#B03A2E", `projection removed` = "#1F618D"), name = NULL) +
   coord_cartesian(xlim = c(-0.5, 9)) +
   labs(x = expression(hat(lambda) == beta[E] / (-beta[q]) ~ "(units of q)"), y = NULL,
        title = "λ estimated in ELSOC along the identification ladder",
-       subtitle = "bands: swept range 0.5–1.0 (dark), declared sensitivity to 1.5 (light); 95% respondent bootstrap") +
+       subtitle = "bands: λ of the main analysis, 0.5–1.0 and 1.0–1.5; 95% respondent bootstrap (S7: both stages)") +
   theme_bw(base_size = 9) + theme(legend.position = "bottom")
 ggsave(file.path(FIG, "rule_lambda_ladder.pdf"), p2, width = 6.4, height = 3.8, device = cairo_pdf)
 
@@ -430,7 +450,7 @@ wr(L, "tab_rule_robustness.tex")
 # ---- summary --------------------------------------------------------------------------------------------------
 j <- st("S3b", "Gamma_jump_2019")
 cat("\n==== SUMMARY ====\n")
-cat(sprintf("lambda (units of q): S1 %s (perceived, upper bound); S4 %s (lagged); S7 %s (structural, net of own attributes)\n",
+cat(sprintf("lambda (units of q): S1 %s (perceived); S4 %s (lagged); S7 %s (structural, net of own attributes)\n",
             ci(st("S1", "lambda")$est, st("S1", "lambda")$lo, st("S1", "lambda")$hi), ci(st("S4", "lambda_lag")$est, st("S4", "lambda_lag")$lo, st("S4", "lambda_lag")$hi),
             ci(s7("P3_lambda_struct")$est, s7("P3_lambda_struct")$lo, s7("P3_lambda_struct")$hi)))
 cat(sprintf("weight of perceived efficacy wG (S1): %s; sigma (S1) %.2f\n", ci(st("S1", "wG")$est, st("S1", "wG")$lo, st("S1", "wG")$hi), st("S1", "sigma")$est))

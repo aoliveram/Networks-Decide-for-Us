@@ -27,14 +27,18 @@
 #        seeding found)
 # Writes output/06c_exposure_axis/<set>/exposure_axis.csv
 #        plots/06c_exposure_axis/<set>/exposure_axis.pdf
+# --denom=open reads <set>/denom_open/ of 05 and writes to <set>/denom_open/.
 # Usage: Rscript scripts/06c_exposure_axis.R --set=GSS_x2      (seconds)
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(data.table); library(ggplot2) }))
 ARGS <- commandArgs(trailingOnly = TRUE)
 SET <- sub("^--set=", "", grep("^--set=", ARGS, value = TRUE)); if (length(SET) == 0) SET <- "GSS_x2"
 B <- 2000L
-IN <- file.path("output/05_unified_diffusion", SET)
-DATA_OUT <- file.path("output/06c_exposure_axis", SET); PLOTS_OUT <- file.path("plots/06c_exposure_axis", SET)
+DENOM <- { a <- grep("^--denom=", ARGS, value = TRUE); if (length(a)) tolower(sub(".*=", "", a[1])) else "all" }
+stopifnot(DENOM %in% c("all", "open"))   # --denom=open: the sweep of 05 --denom=open, read and written in denom_open/
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+IN <- dsub(file.path("output/05_unified_diffusion", SET))
+DATA_OUT <- dsub(file.path("output/06c_exposure_axis", SET)); PLOTS_OUT <- dsub(file.path("plots/06c_exposure_axis", SET))
 dir.create(DATA_OUT, recursive = TRUE, showWarnings = FALSE); dir.create(PLOTS_OUT, recursive = TRUE, showWarnings = FALSE)
 files <- list.files(IN, pattern = "^exposure_axis_.*\\.rds$", full.names = TRUE)
 if (!length(files)) stop("no exposure_axis_<seeding>.rds in ", IN, ": run 05 first")

@@ -34,6 +34,8 @@
 #   Rscript scripts/06f_rule_robustness.R
 #   Rscript scripts/06f_rule_robustness.R --sets=GSS_x2,ATP_x2 --seedings=random
 #   Rscript scripts/06f_rule_robustness.R --analysis-only     # skip the gamma sweep
+#   Rscript scripts/06f_rule_robustness.R --denom=open        # level 1 on the open-ties sweep; outputs in denom_open/
+#     (level 2 has no denominator: the count rule is the same, so its sweep files are shared)
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 suppressWarnings(suppressMessages({ library(igraph); library(parallel); library(data.table); library(ggplot2) }))
 Sys.setenv(OMP_NUM_THREADS = "1")
@@ -44,7 +46,17 @@ arg <- function(k, d) { a <- grep(paste0("^--", k, "="), ARGS, value = TRUE); if
 SETS <- strsplit(arg("sets", "GSS_x2,ATP_x2,GSS_x1,ATP_x1"), ",")[[1]]
 SEEDINGS <- strsplit(arg("seedings", "random,central,marginal,closeness,eigen"), ",")[[1]]
 N_CORES <- as.integer(arg("cores", 8)); ANALYSIS_ONLY <- "--analysis-only" %in% ARGS
-OUT <- "output/06f_rule_robustness"; PLOTS <- "plots/06f_rule_robustness"
+# --denom=open|all (X1, 2026-12-01). Level 1 reads the 05 sweep with that denominator (<SET>/denom_open/ for open).
+# Level 2 counts adopting contacts (Gamma * A^gamma >= q, Tur's form): it has NO exposure denominator. The division by
+# the degree in tau_gamma() only translates the count threshold A >= c* into the all-contacts exposure the engine reads
+# (E = A / k >= c* / k), so the gamma sweep is the same rule under both denominators: with --denom=open it is read from
+# (or written to) the same gamma_<seeding>.rds files, and only the outputs go to denom_open/.
+# --out-root=<dir> writes everything (gamma sweeps included) under <dir>/ instead of output|plots/ (checks of the rewrite).
+DENOM <- tolower(arg("denom", "all")); stopifnot(DENOM %in% c("all", "open"))
+dsub <- function(p) if (DENOM == "open") file.path(p, "denom_open") else p
+OUT_ROOT <- arg("out-root", "")
+GAMMA_DIR <- if (nzchar(OUT_ROOT)) file.path(OUT_ROOT, "output") else "output/06f_rule_robustness"
+OUT <- dsub(GAMMA_DIR); PLOTS <- dsub(if (nzchar(OUT_ROOT)) file.path(OUT_ROOT, "plots") else "plots/06f_rule_robustness")
 dir.create(OUT, recursive = TRUE, showWarnings = FALSE); dir.create(PLOTS, recursive = TRUE, showWarnings = FALSE)
 N_RUNS <- 24L; B <- 2000L
 G_SWEEP <- seq(0.025, 1, by = 0.025); H_SWEEP <- seq(0, 1, by = 1/24)
@@ -114,13 +126,15 @@ if (bad > 0 || !identical(as.integer(h3), c(0L, 1L, 0L, 1L, 1L, 0L))) stop("chec
 message("  all checks passed")
 
 # ---- 1. the gamma sweep ---------------------------------------------------------------
-gamma_file <- function(set, sd) file.path(OUT, set, paste0("gamma_", sd, ".rds"))
+gamma_file <- function(set, sd) file.path(GAMMA_DIR, set, paste0("gamma_", sd, ".rds"))
 if (!ANALYSIS_ONLY) for (SET in SETS) {
   survey <- sub("_.*", "", SET); level <- sub(".*_", "", SET)
   nets <- readRDS(file.path("data/02_calibrated_networks", paste0(SET, ".rds")))
   dp_nets <- if (level == "x2") nets else readRDS(file.path("data/02_calibrated_networks", paste0(survey, "_x2.rds")))
-  dir.create(file.path(OUT, SET), showWarnings = FALSE)
+  dir.create(file.path(GAMMA_DIR, SET), showWarnings = FALSE, recursive = TRUE)
   for (sd in SEEDINGS) {
+    if (DENOM == "open" && file.exists(gamma_file(SET, sd))) {     # same rule under both denominators (see above)
+      message("gamma sweep ", SET, " ", sd, ": no exposure denominator in the count rule; reusing ", gamma_file(SET, sd)); next }
     t0 <- Sys.time()
     out <- mclapply(seq_len(N_RUNS), function(run) tryCatch({
       nt <- make_pair(nets[[run]], run, sd, dp_from = dp_nets[[run]])
@@ -157,7 +171,7 @@ PATHS <- rbind(data.frame(path = sprintf("lambda = %.1f", LAMBDAS), lambda0 = LA
                           phi = c(0.25, 0.5, 1, 2), kind = "complements"),
                data.frame(path = "1 - 0.5 G", lambda0 = 1, phi = -0.5, kind = "reverse"))
 lvl1 <- rbindlist(lapply(SETS, function(SET) rbindlist(lapply(SEEDINGS, function(sd) {
-  d <- fread(file.path("output/05_unified_diffusion", SET, paste0("unified_premium_results_", sd, ".csv")),
+  d <- fread(file.path(dsub(file.path("output/05_unified_diffusion", SET)), paste0("unified_premium_results_", sd, ".csv")),
              select = c("topology", "lambda", "run_id", "social_distance_h", "innovation_iul_Gamma", "num_adopters", "N_nodes"))
   w <- dcast(d, lambda + run_id + social_distance_h + innovation_iul_Gamma ~ topology, value.var = "num_adopters")
   w[, gap := (NET - DP) / d$N_nodes[1]]
